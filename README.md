@@ -57,6 +57,31 @@ python3 -m portwren localhost -p 22,80,9999 --explain
 
 `--explain` checks up to 20 ports one at a time and says what is happening at each step: the connection attempt, what came back, and why that makes the port open, closed or filtered. A normal scan only prints the result, and the difference between closed and filtered is easy to lose. This mode shows how each one came about.
 
+This is my own machine with the two fake servers from above running. I've left out port 8000 to keep it short.
+
+```
+$ python3 -m portwren localhost -p 2121,8000,9999 --explain
+portwren 0.1.0 explaining localhost (127.0.0.1)
+
+Port 2121
+  Asking your operating system to open a TCP connection to 127.0.0.1:2121.
+  Behind the scenes it sends a SYN packet, which means 'can we talk?'
+  Reply after 0.3 ms: SYN-ACK, and your system answered with ACK.
+  That exchange is the TCP three-way handshake. It only completes when something is listening, so the port is open.
+  Many services (FTP, SSH, SMTP) greet you first, so portwren listens for up to 1 s.
+  Banner: 220 (vsFTPd 2.3.4)
+  Closed the connection.
+  Result: open
+  ! vsFTPd 2.3.4 had a backdoor in a build that circulated briefly in 2011 (CVE-2011-2523). The banner can't tell if yours is the bad build, so check it.
+
+Port 9999
+  Asking your operating system to open a TCP connection to 127.0.0.1:9999.
+  Behind the scenes it sends a SYN packet, which means 'can we talk?'
+  Reply after 0.1 ms: the target answered with a reset (RST).
+  A reset means the machine is up, but nothing is listening on this port.
+  Result: closed
+```
+
 ## Comparing two scans
 
 Save a scan with `-o`, scan again later, then compare:
