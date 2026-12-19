@@ -28,7 +28,9 @@ async def read_banner(reader, writer, port, timeout):
             break
 
     # drop anything unprintable, like telnet negotiation bytes
-    banner = "".join(ch for ch in banner if ch.isprintable())
+    banner = "".join(
+        ch for ch in banner if ch.isprintable() and ch != "\ufffd"
+    )
     return banner.strip()
 
 
