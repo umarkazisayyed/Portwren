@@ -7,11 +7,14 @@ import time
 from datetime import datetime, timezone
 
 from . import __version__
+from .explain import explain_ports
 from .ports import parse_ports
 from .report import build_report, save_report
 from .risks import find_hints
 from .scanner import scan_ports
 from .style import paint
+
+MAX_EXPLAIN_PORTS = 20
 
 
 def build_parser():
@@ -28,6 +31,11 @@ def build_parser():
     parser.add_argument(
         "-o", "--output", metavar="FILE",
         help="save the results to a JSON file",
+    )
+    parser.add_argument(
+        "--explain", action="store_true",
+        help="check a few ports one at a time and explain what happens "
+             f"at each step (up to {MAX_EXPLAIN_PORTS} ports)",
     )
     parser.add_argument(
         "--timeout", type=float, default=1.0,
@@ -87,6 +95,19 @@ def main():
         ip = socket.gethostbyname(args.target)
     except socket.gaierror:
         parser.error(f"could not resolve {args.target!r}")
+
+    if args.explain:
+        if len(ports) > MAX_EXPLAIN_PORTS:
+            parser.error(
+                f"--explain narrates every port, so it is meant for a "
+                f"handful (up to {MAX_EXPLAIN_PORTS}). Try -p 22,80,443"
+            )
+        if args.output:
+            parser.error("--explain can't be combined with -o")
+        print(paint(f"portwren {__version__}", "bold")
+              + f" explaining {args.target} ({ip})")
+        asyncio.run(explain_ports(ip, ports, args.timeout))
+        return
 
     print(paint(f"portwren {__version__}", "bold")
           + f" scanning {args.target} ({ip})\n")
