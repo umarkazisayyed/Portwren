@@ -3,6 +3,8 @@
 import argparse
 import json
 
+from .style import paint
+
 
 def load_report(path):
     try:
@@ -51,31 +53,35 @@ def diff_main(argv):
     except ValueError as err:
         parser.error(str(err))
 
-    print(f"Comparing {args.old} -> {args.new}")
+    print(paint(f"Comparing {args.old} -> {args.new}", "bold"))
     print(f"Old scan: {old.get('target', '?')} ({old.get('ip', '?')}) "
           f"at {old.get('started', '?')}")
     print(f"New scan: {new.get('target', '?')} ({new.get('ip', '?')}) "
           f"at {new.get('started', '?')}")
 
     if old.get("ip") != new.get("ip"):
-        print("\nWarning: these scans are of different machines.")
+        print(paint("\nWarning: these scans are of different machines.",
+                    "yellow"))
     if old.get("ports_scanned") != new.get("ports_scanned"):
-        print(f"\nWarning: the scans covered different numbers of ports "
-              f"({old.get('ports_scanned')} vs {new.get('ports_scanned')}), "
-              f"so 'closed' may just mean 'not scanned'.")
+        print(paint(
+            f"\nWarning: the scans covered different numbers of ports "
+            f"({old.get('ports_scanned')} vs {new.get('ports_scanned')}), "
+            f"so 'closed' may just mean 'not scanned'.",
+            "yellow",
+        ))
     print()
 
     opened, closed, changed = compare(old, new)
 
     for port, banner in opened:
-        print(f"+ {port}/tcp  opened  {banner}".rstrip())
+        print(paint(f"+ {port}/tcp  opened  {banner}".rstrip(), "green"))
     for port, banner in closed:
+        line = f"- {port}/tcp  closed"
         if banner:
-            print(f"- {port}/tcp  closed  (was: {banner})")
-        else:
-            print(f"- {port}/tcp  closed")
+            line += f"  (was: {banner})"
+        print(paint(line, "red"))
     for port, before, after in changed:
-        print(f"~ {port}/tcp  changed")
+        print(paint(f"~ {port}/tcp  changed", "yellow"))
         print(f"    was: {before}")
         print(f"    now: {after}")
 
@@ -83,5 +89,8 @@ def diff_main(argv):
         print("No changes.")
         return 0
 
-    print(f"\n{len(opened)} opened, {len(closed)} closed, {len(changed)} changed")
+    print(paint(
+        f"\n{len(opened)} opened, {len(closed)} closed, {len(changed)} changed",
+        "dim",
+    ))
     return 1

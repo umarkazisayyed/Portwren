@@ -10,6 +10,7 @@ from . import __version__
 from .ports import parse_ports
 from .report import build_report, save_report
 from .scanner import scan_ports
+from .style import paint
 
 
 def build_parser():
@@ -45,6 +46,19 @@ def build_parser():
     return parser
 
 
+def print_results(results):
+    open_rows = [(p, b) for p, state, b in results if state == "open"]
+    if not open_rows:
+        print(paint("No open ports found.", "yellow"))
+        return
+
+    print(paint(f"{'PORT':<10} {'STATE':<7} BANNER", "bold"))
+    for port, banner in open_rows:
+        label = f"{port}/tcp"
+        state = paint(f"{'open':<7}", "green")
+        print(f"{label:<10} {state} {banner}".rstrip())
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
@@ -59,7 +73,8 @@ def main():
     except socket.gaierror:
         parser.error(f"could not resolve {args.target!r}")
 
-    print(f"portwren {__version__} scanning {args.target} ({ip})")
+    print(paint(f"portwren {__version__}", "bold")
+          + f" scanning {args.target} ({ip})\n")
 
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     start = time.perf_counter()
@@ -69,18 +84,17 @@ def main():
     )
     elapsed = time.perf_counter() - start
 
-    counts = {"open": 0, "closed": 0, "filtered": 0}
-    for port, state, banner in results:
-        counts[state] += 1
-        if state == "open":
-            label = f"{port}/tcp"
-            print(f"{label:<10} open  {banner}".rstrip())
+    print_results(results)
 
-    print(
+    counts = {"open": 0, "closed": 0, "filtered": 0}
+    for _, state, _ in results:
+        counts[state] += 1
+    print(paint(
         f"\n{len(ports)} ports in {elapsed:.2f}s: "
         f"{counts['open']} open, {counts['closed']} closed, "
-        f"{counts['filtered']} filtered"
-    )
+        f"{counts['filtered']} filtered",
+        "dim",
+    ))
 
     if args.output:
         report = build_report(
