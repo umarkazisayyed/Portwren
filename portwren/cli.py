@@ -1,0 +1,76 @@
+"""The command-line interface."""
+
+import argparse
+import asyncio
+import socket
+import time
+
+from . import __version__
+from .ports import parse_ports
+from .scanner import scan_ports
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="portwren",
+        description="A small TCP port scanner you can read.",
+    )
+    parser.add_argument("target", help="IP address or hostname to scan")
+    parser.add_argument(
+        "-p", "--ports", default="1-1024",
+        help='ports to scan, like "22,80,443" or "1-1000" or "all" '
+             "(default: 1-1024)",
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=1.0,
+        help="seconds to wait for each port (default: 1.0)",
+    )
+    parser.add_argument(
+        "--concurrency", type=int, default=500,
+        help="how many ports to check at once (default: 500)",
+    )
+    parser.add_argument(
+        "--no-banners", action="store_true",
+        help="only check if ports are open, don't read service banners",
+    )
+    parser.add_argument(
+        "-V", "--version", action="version", version=f"portwren {__version__}",
+    )
+    return parser
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+
+    try:
+        ports = parse_ports(args.ports)
+    except ValueError as err:
+        parser.error(str(err))
+
+    try:
+        ip = socket.gethostbyname(args.target)
+    except socket.gaierror:
+        parser.error(f"could not resolve {args.target!r}")
+
+    print(f"portwren {__version__} scanning {args.target} ({ip})")
+
+    start = time.perf_counter()
+    results = asyncio.run(
+        scan_ports(ip, ports, args.timeout, args.concurrency,
+                   banners=not args.no_banners)
+    )
+    elapsed = time.perf_counter() - start
+
+    counts = {"open": 0, "closed": 0, "filtered": 0}
+    for port, state, banner in results:
+        counts[state] += 1
+        if state == "open":
+            label = f"{port}/tcp"
+            print(f"{label:<10} open  {banner}".rstrip())
+
+    print(
+        f"\n{len(ports)} ports in {elapsed:.2f}s: "
+        f"{counts['open']} open, {counts['closed']} closed, "
+        f"{counts['filtered']} filtered"
+    )
