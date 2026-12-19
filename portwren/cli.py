@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from . import __version__
 from .ports import parse_ports
 from .report import build_report, save_report
+from .risks import find_hints
 from .scanner import scan_ports
 from .style import paint
 
@@ -46,6 +47,10 @@ def build_parser():
     return parser
 
 
+def plural(count, word):
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
 def print_results(results):
     open_rows = [(p, b) for p, state, b in results if state == "open"]
     if not open_rows:
@@ -57,6 +62,16 @@ def print_results(results):
         label = f"{port}/tcp"
         state = paint(f"{'open':<7}", "green")
         print(f"{label:<10} {state} {banner}".rstrip())
+
+    notes = []
+    for port, banner in open_rows:
+        for hint in find_hints(port, banner):
+            notes.append((port, hint))
+
+    if notes:
+        print(paint("\nWorth a look", "bold"))
+        for port, hint in notes:
+            print(paint(f"! {port}/tcp", "yellow") + f"  {hint}")
 
 
 def main():
@@ -90,7 +105,7 @@ def main():
     for _, state, _ in results:
         counts[state] += 1
     print(paint(
-        f"\n{len(ports)} ports in {elapsed:.2f}s: "
+        f"\n{plural(len(ports), 'port')} in {elapsed:.2f}s: "
         f"{counts['open']} open, {counts['closed']} closed, "
         f"{counts['filtered']} filtered",
         "dim",
