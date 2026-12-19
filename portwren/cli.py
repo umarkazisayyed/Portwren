@@ -4,9 +4,11 @@ import argparse
 import asyncio
 import socket
 import time
+from datetime import datetime, timezone
 
 from . import __version__
 from .ports import parse_ports
+from .report import build_report, save_report
 from .scanner import scan_ports
 
 
@@ -20,6 +22,10 @@ def build_parser():
         "-p", "--ports", default="1-1024",
         help='ports to scan, like "22,80,443" or "1-1000" or "all" '
              "(default: 1-1024)",
+    )
+    parser.add_argument(
+        "-o", "--output", metavar="FILE",
+        help="save the results to a JSON file",
     )
     parser.add_argument(
         "--timeout", type=float, default=1.0,
@@ -55,6 +61,7 @@ def main():
 
     print(f"portwren {__version__} scanning {args.target} ({ip})")
 
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     start = time.perf_counter()
     results = asyncio.run(
         scan_ports(ip, ports, args.timeout, args.concurrency,
@@ -74,3 +81,13 @@ def main():
         f"{counts['open']} open, {counts['closed']} closed, "
         f"{counts['filtered']} filtered"
     )
+
+    if args.output:
+        report = build_report(
+            args.target, ip, len(ports), results, elapsed, started
+        )
+        try:
+            save_report(report, args.output)
+        except OSError as err:
+            parser.error(f"could not write {args.output!r}: {err.strerror}")
+        print(f"Saved results to {args.output}")
