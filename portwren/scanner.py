@@ -13,7 +13,7 @@ async def read_banner(reader, writer, port, timeout):
             writer.write(b"HEAD / HTTP/1.0\r\n\r\n")
             await writer.drain()
         data = await asyncio.wait_for(reader.read(1024), timeout)
-    except (TimeoutError, OSError):
+    except (asyncio.TimeoutError, OSError):
         return ""
 
     lines = data.decode("utf-8", errors="replace").splitlines()
@@ -42,7 +42,7 @@ async def check_port(host, port, timeout=1.0, banners=True):
         )
     except ConnectionRefusedError:
         return "closed", ""
-    except TimeoutError:
+    except asyncio.TimeoutError:
         return "filtered", ""
     except OSError:
         return "filtered", ""

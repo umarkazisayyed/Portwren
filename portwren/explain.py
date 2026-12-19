@@ -29,7 +29,7 @@ async def explain_port(host, port, timeout):
         say("A reset means the machine is up, but nothing is listening on this port.")
         say(paint("Result: closed", "red"))
         return "closed"
-    except TimeoutError:
+    except asyncio.TimeoutError:
         say(f"No reply at all within {timeout:g} s, so portwren gave up.")
         say("Usually a firewall is dropping the packets without answering. "
             "An offline host looks the same from here.")

@@ -1,32 +1,102 @@
-# PortHawk
+# portwren
 
-A port scanner I wrote in Python. It checks which TCP ports are open on a machine and reads the banner from each one, so you can see what software is running and which version.
+A small TCP port scanner I wrote in Python. It checks which ports are open on a machine, reads the banner each service sends back, and points out the ones worth a second look. It uses only the standard library, so there is nothing to install.
 
-I first wrote it as a simple script that checked 13 ports one after another. That was slow, so I changed it to use one thread per port. Scanning ports 1 to 1024 now takes under 3 seconds on my lab network.
+It started life as PortHawk, a 13-port script I wrote for a penetration testing module. I gave it a thread per port, then rewrote the whole thing around asyncio and changed the name, because a few other projects already use PortHawk. The old version is still in the git history.
 
-## Running it
+Nmap and RustScan are faster and do far more than this. I wrote portwren to understand how a scanner works, and I kept the code short enough to read in one sitting. Two parts of it are things I wanted and didn't find in the small scanners: an `--explain` mode and a `diff` command.
+
+Only scan machines you own or have permission to test.
+
+## Install
+
+You need Python 3.9 or newer. I've only run it on 3.14, so tell me if it breaks on an older version.
 
 ```
-python3 porthawk.py
+git clone https://github.com/umarkazisayyed/portwren.git
+cd portwren
+python3 -m portwren --help
 ```
 
-Type the target IP, then pick 1 for a quick scan of common ports or 2 to scan ports 1 to 1024. Results are printed and saved to `PortHawk_Report.txt` along with the scan time. It only uses the standard library, so there is nothing to install.
+## Usage
+
+```
+python3 -m portwren 192.168.56.101
+python3 -m portwren 192.168.1.10 -p 22,80,443
+python3 -m portwren 10.0.0.5 -p 1-10000 -o monday.json
+python3 -m portwren 10.0.0.5 -p all --timeout 0.5
+```
+
+Without `-p` it scans ports 1 to 1024. Ports can be a list, a range or both (`22,80,8000-8100`), and `all` means 1 to 65535. `--timeout` is how many seconds to wait on each port, `--concurrency` is how many ports are checked at once (500 by default), and `--no-banners` skips the banner step.
 
 ## Example
 
+This is my own machine. Port 2121 is a fake FTP server I wrote that only sends the vsFTPd 2.3.4 banner, and port 8000 is Python's built-in web server.
+
 ```
-Port 21 is OPEN (FTP) - Banner: 220 (vsFTPd 2.3.4)
-Port 22 is OPEN (SSH) - Banner: SSH-2.0-OpenSSH_4.7p1
+$ python3 -m portwren localhost -p 2121,8000
+portwren 0.1.0 scanning localhost (127.0.0.1)
+
+PORT       STATE   BANNER
+2121/tcp   open    220 (vsFTPd 2.3.4)
+8000/tcp   open    HTTP/1.0 200 OK | Server: SimpleHTTP/0.6 Python/3.14.7
+
+Worth a look
+! 2121/tcp  vsFTPd 2.3.4 had a backdoor in a build that circulated briefly in 2011 (CVE-2011-2523). The banner can't tell if yours is the bad build, so check it.
+
+2 ports in 0.00s: 2 open, 0 closed, 0 filtered
 ```
 
-## Testing
+The note under the table is a hint, not a finding. A banner only says what a service claims to be.
 
-I tested it against Metasploitable 2 on a VirtualBox host-only network, scanning from Kali. It found 12 open ports, the same ones Nmap showed. The banners were enough to spot old versions like vsFTPd 2.3.4 and OpenSSH 4.7p1.
+## Explain mode
 
-I only tested it on this one target, so I can't say how it behaves on other systems.
+```
+python3 -m portwren localhost -p 22,80,9999 --explain
+```
 
-## Limits
+`--explain` checks up to 20 ports one at a time and says what is happening at each step: the connection attempt, what came back, and why that makes the port open, closed or filtered. A normal scan only prints the result, and the difference between closed and filtered is easy to lose. This mode shows how each one came about.
 
-It only does TCP. It starts one thread per port, so it isn't suited to big port ranges, and it only saves the first line of each banner. Next I'd like to add UDP scanning, CVE matching for banners, JSON export and a thread pool.
+## Comparing two scans
 
-Only scan machines you own or have permission to test.
+Save a scan with `-o`, scan again later, then compare:
+
+```
+python3 -m portwren 10.0.0.5 -o monday.json
+python3 -m portwren 10.0.0.5 -o friday.json
+python3 -m portwren diff monday.json friday.json
+```
+
+It lists the ports that opened, closed, or changed banner, for example after a service was upgraded. In this run I stopped the web server between two scans:
+
+```
+- 8000/tcp  closed  (was: HTTP/1.0 200 OK | Server: SimpleHTTP/0.6 Python/3.14.7)
+
+0 opened, 1 closed, 0 changed
+```
+
+The exit code is 1 when something changed and 0 when nothing did, so a script can act on it. If the two scans covered different port ranges, it warns you, since "closed" might only mean "not scanned".
+
+## Notes on risky services
+
+After the table, portwren prints a short note for ports and banners it recognises: Telnet, the old r-services on ports 512 to 514, vsFTPd 2.3.4, OpenSSH 4.x and Apache 2.2. The list is small and lives in `portwren/risks.py`. Adding a rule takes one entry, so it makes a good first contribution.
+
+## What it doesn't do
+
+- TCP connect scans only. There is no UDP and no half-open (SYN) scanning, so every probe completes a full connection and will show up in the target's logs.
+- IPv4 only, one target at a time.
+- Banners come from services that speak first and from plain HTTP. Encrypted ports such as 443 show no banner.
+- JSON reports keep the open ports only.
+- No OS detection, and no version fingerprinting beyond what the banner says.
+
+## Tests
+
+```
+python3 -m unittest -v
+```
+
+The scanner tests start a small server on a random local port and scan it, so they don't need a network and never touch another machine.
+
+## Licence
+
+MIT. See `LICENSE`.
