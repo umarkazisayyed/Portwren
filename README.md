@@ -31,21 +31,39 @@ Without `-p` it scans ports 1 to 1024. Ports can be a list, a range or both (`22
 
 ## Example
 
-This is my own machine. Port 2121 is a fake FTP server I wrote that only sends the vsFTPd 2.3.4 banner, and port 8000 is Python's built-in web server.
+A scan of Metasploitable 2, a deliberately vulnerable VM I run in VirtualBox for practice:
 
 ```
-$ python3 -m portwren localhost -p 2121,8000
-portwren 0.1.0 scanning localhost (127.0.0.1)
+$ python3 -m portwren 192.168.56.101 -p 1-1024
+portwren 0.1.0 scanning 192.168.56.101 (192.168.56.101)
 
 PORT       STATE   BANNER
-2121/tcp   open    220 (vsFTPd 2.3.4)
-8000/tcp   open    HTTP/1.0 200 OK | Server: SimpleHTTP/0.6 Python/3.14.7
+21/tcp     open    220 (vsFTPd 2.3.4)
+22/tcp     open    SSH-2.0-OpenSSH_4.7p1 Debian-8ubuntu1
+23/tcp     open
+25/tcp     open    220 metasploitable.localdomain ESMTP Postfix (Ubuntu)
+53/tcp     open
+80/tcp     open    HTTP/1.1 200 OK | Server: Apache/2.2.8 (Ubuntu) DAV/2
+111/tcp    open
+139/tcp    open
+445/tcp    open
+512/tcp    open    Where are you?
+513/tcp    open
+514/tcp    open    getnameinfo: Temporary failure in name resolution
 
 Worth a look
-! 2121/tcp  vsFTPd 2.3.4 had a backdoor in a build that circulated briefly in 2011 (CVE-2011-2523). The banner can't tell if yours is the bad build, so check it.
+! 21/tcp  vsFTPd 2.3.4 had a backdoor in a build that circulated briefly in 2011 (CVE-2011-2523). The banner can't tell if yours is the bad build, so check it.
+! 22/tcp  OpenSSH 4.x dates from 2005-2008 and has been unsupported for many years. Update it.
+! 23/tcp  Telnet sends everything, passwords included, without encryption. SSH is the usual replacement.
+! 80/tcp  Apache 2.2 reached end of life in 2017 and gets no security fixes.
+! 512/tcp  Port 512 is normally rexec, an old remote tool with no encryption.
+! 513/tcp  Port 513 is normally rlogin, an old remote login that trusts the network. Misconfigured, it can allow logins without a password.
+! 514/tcp  Port 514 is normally rsh, an old remote shell that trusts the network. Misconfigured, it can allow logins without a password.
 
-2 ports in 0.00s: 2 open, 0 closed, 0 filtered
+1024 ports in 3.01s: 12 open, 0 closed, 1012 filtered
 ```
+
+On this VM the closed ports never answer, so portwren reports them as filtered. Nmap does the same: it also shows port 9999 as filtered. Silent ports each wait out the timeout, which is where most of the scan time goes.
 
 The note under the table is a hint, not a finding. A banner only says what a service claims to be.
 
@@ -57,7 +75,7 @@ python3 -m portwren localhost -p 22,80,9999 --explain
 
 `--explain` checks up to 20 ports one at a time and says what is happening at each step: the connection attempt, what came back, and why that makes the port open, closed or filtered. A normal scan only prints the result, and the difference between closed and filtered is easy to lose. This mode shows how each one came about.
 
-This is my own machine with the two fake servers from above running. I've left out port 8000 to keep it short.
+This is my own machine, with a fake FTP server on port 2121 that only sends the vsFTPd 2.3.4 banner and Python's built-in web server on port 8000. I've left out port 8000 to keep it short.
 
 ```
 $ python3 -m portwren localhost -p 2121,8000,9999 --explain
