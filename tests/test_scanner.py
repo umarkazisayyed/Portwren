@@ -58,6 +58,11 @@ class ScannerTests(unittest.IsolatedAsyncioTestCase):
         result = await check_port("127.0.0.1", self.port, timeout=2)
         self.assertEqual(result, ("open", ""))
 
+    async def test_telnet_text_survives_negotiation(self):
+        self.greeting = b"\xff\xfd\x18\xff\xfd#\xff\xfd'login: \r\n"
+        result = await check_port("127.0.0.1", self.port, timeout=2)
+        self.assertEqual(result, ("open", "login:"))
+
 
 if __name__ == "__main__":
     unittest.main()

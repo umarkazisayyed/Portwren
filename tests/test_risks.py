@@ -15,6 +15,11 @@ class FindHintsTests(unittest.TestCase):
     def test_nothing_to_report(self):
         self.assertEqual(find_hints(80, "HTTP/1.1 200 OK"), [])
 
+    def test_shell_prompt_banner(self):
+        hints = find_hints(1524, "root@metasploitable:/#")
+        self.assertEqual(len(hints), 1)
+        self.assertIn("shell prompt", hints[0])
+
 
 if __name__ == "__main__":
     unittest.main()

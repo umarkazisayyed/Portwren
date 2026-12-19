@@ -1,6 +1,7 @@
 """Core scanning logic."""
 
 import asyncio
+import re
 
 # ports where the server waits for us to speak first
 HTTP_PORTS = {80, 8000, 8008, 8080, 8888}
@@ -16,6 +17,9 @@ async def read_banner(reader, writer, port, timeout):
     except (asyncio.TimeoutError, OSError):
         return ""
 
+    # telnet servers open with option negotiation (0xFF, command, option);
+    # strip it so those bytes don't show up as junk in the banner
+    data = re.sub(rb"\xff[\xfb-\xfe].", b"", data, flags=re.DOTALL)
     lines = data.decode("utf-8", errors="replace").splitlines()
     if not lines:
         return ""

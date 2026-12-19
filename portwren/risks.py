@@ -24,6 +24,11 @@ BANNER_RULES = [
         re.compile(r"Apache/2\.2\."),
         "Apache 2.2 reached end of life in 2017 and gets no security fixes.",
     ),
+    (
+        re.compile(r"^\w+@[\w.-]+:\S*[#$]\s*$"),
+        "This looks like a shell prompt. A service that hands a shell to "
+        "anyone who connects is almost always a backdoor.",
+    ),
 ]
 
 # notes based only on the port number
