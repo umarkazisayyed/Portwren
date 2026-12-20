@@ -1,6 +1,6 @@
 # portwren
 
-A small TCP port scanner I wrote in Python. It checks which ports are open on a machine, reads the banner each service sends back, and points out the ones worth a second look. It uses only the standard library, so there is nothing to install.
+A small TCP and UDP port scanner I wrote in Python. It checks which ports are open on a machine, reads the banner each service sends back, and points out the ones worth a second look. It uses only the standard library, so there is nothing to install.
 
 It started life as PortHawk, a 13-port script I wrote for a penetration testing module. I gave it a thread per port, then rewrote the whole thing around asyncio and changed the name, because a few other projects already use PortHawk. The old version is still in the git history.
 
@@ -67,6 +67,19 @@ On this VM the closed ports never answer, so portwren reports them as filtered. 
 
 The note under the table is a hint, not a finding. A banner only says what a service claims to be.
 
+## UDP scanning
+
+```
+python3 -m portwren 192.168.1.10 --udp
+python3 -m portwren 192.168.1.10 --udp-only -p 53,123,161
+```
+
+`--udp` scans UDP ports as well as TCP, and `--udp-only` skips TCP. Without `-p`, UDP checks a short list of common ports (DNS, DHCP, TFTP, NTP, SNMP and a few more) instead of 1 to 1024, because UDP scans are slow.
+
+UDP has no handshake, so a scan has three outcomes. A reply means the port is open. An ICMP "port unreachable" message means it is closed. Silence is reported as `open|filtered`, because the port could be open or a firewall could be dropping the packets. Many Linux hosts also limit how fast they send those "closed" messages, so some closed ports end up as `open|filtered` too.
+
+DNS (53) and NTP (123) get a real query, since they ignore anything else. Every other port gets a single zero byte, so plenty of open UDP services will still show as `open|filtered`.
+
 ## Explain mode
 
 ```
@@ -110,7 +123,7 @@ python3 -m portwren 10.0.0.5 -o friday.json
 python3 -m portwren diff monday.json friday.json
 ```
 
-It lists the ports that opened, closed, or changed banner, for example after a service was upgraded. In this run I stopped the web server between two scans:
+It lists the ports that opened, closed, or changed banner, for example after a service was upgraded. If both scans used `--udp`, it compares the UDP ports as well. In this run I stopped the web server between two scans:
 
 ```
 - 8000/tcp  closed  (was: HTTP/1.0 200 OK | Server: SimpleHTTP/0.6 Python/3.14.7)
@@ -126,7 +139,9 @@ After the table, portwren prints a short note for ports and banners it recognise
 
 ## What it doesn't do
 
-- TCP connect scans only. There is no UDP and no half-open (SYN) scanning, so every probe completes a full connection and will show up in the target's logs.
+- TCP probes are full connect scans. There is no half-open (SYN) scanning, so every probe completes a connection and will show up in the target's logs.
+- UDP is best effort. Only DNS and NTP get a real query, so other open UDP services often show as `open|filtered`.
+- `--explain` only covers TCP.
 - IPv4 only, one target at a time.
 - Banners come from services that speak first and from plain HTTP. Encrypted ports such as 443 show no banner.
 - JSON reports keep the open ports only.

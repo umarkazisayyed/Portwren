@@ -37,6 +37,31 @@ def compare(old, new):
     return opened, closed, changed
 
 
+def compare_udp(old, new):
+    """Compare the UDP part of two reports.
+
+    Returns None if either scan has no UDP section, because then there is
+    nothing fair to compare (every UDP port would look newly opened).
+    """
+    if "open_udp" not in old or "open_udp" not in new:
+        return None
+    return compare({"open": old["open_udp"]}, {"open": new["open_udp"]})
+
+
+def print_changes(proto, opened, closed, changed):
+    for port, banner in opened:
+        print(paint(f"+ {port}/{proto}  opened  {banner}".rstrip(), "green"))
+    for port, banner in closed:
+        line = f"- {port}/{proto}  closed"
+        if banner:
+            line += f"  (was: {banner})"
+        print(paint(line, "red"))
+    for port, before, after in changed:
+        print(paint(f"~ {port}/{proto}  changed", "yellow"))
+        print(f"    was: {before}")
+        print(f"    now: {after}")
+
+
 def diff_main(argv):
     parser = argparse.ArgumentParser(
         prog="portwren diff",
@@ -69,28 +94,36 @@ def diff_main(argv):
             f"so 'closed' may just mean 'not scanned'.",
             "yellow",
         ))
+    if ("open_udp" in old) != ("open_udp" in new):
+        print(paint(
+            "\nWarning: only one of the scans includes UDP, so UDP ports "
+            "were not compared.",
+            "yellow",
+        ))
+    elif ("open_udp" in old
+            and old.get("udp_ports_scanned") != new.get("udp_ports_scanned")):
+        print(paint(
+            f"\nWarning: the UDP scans covered different numbers of ports "
+            f"({old.get('udp_ports_scanned')} vs "
+            f"{new.get('udp_ports_scanned')}), so 'closed' may just mean "
+            f"'not scanned'.",
+            "yellow",
+        ))
     print()
 
-    opened, closed, changed = compare(old, new)
+    tcp = compare(old, new)
+    udp = compare_udp(old, new) or ([], [], [])
 
-    for port, banner in opened:
-        print(paint(f"+ {port}/tcp  opened  {banner}".rstrip(), "green"))
-    for port, banner in closed:
-        line = f"- {port}/tcp  closed"
-        if banner:
-            line += f"  (was: {banner})"
-        print(paint(line, "red"))
-    for port, before, after in changed:
-        print(paint(f"~ {port}/tcp  changed", "yellow"))
-        print(f"    was: {before}")
-        print(f"    now: {after}")
+    print_changes("tcp", *tcp)
+    print_changes("udp", *udp)
+
+    opened = len(tcp[0]) + len(udp[0])
+    closed = len(tcp[1]) + len(udp[1])
+    changed = len(tcp[2]) + len(udp[2])
 
     if not (opened or closed or changed):
         print("No changes.")
         return 0
 
-    print(paint(
-        f"\n{len(opened)} opened, {len(closed)} closed, {len(changed)} changed",
-        "dim",
-    ))
+    print(paint(f"\n{opened} opened, {closed} closed, {changed} changed", "dim"))
     return 1
