@@ -80,7 +80,7 @@ async def scan_ports(host, ports, timeout=1.0, concurrency=500, banners=True):
 # ---- UDP ----------------------------------------------------------------
 
 # UDP services often ignore an empty packet, so some ports need a real
-# request. We'll fill this in for DNS and NTP in the next step.
+# request. DNS and NTP are added at the bottom of this file.
 UDP_PROBES = {}
 
 
@@ -129,3 +129,50 @@ async def check_udp_port(host, port, timeout=1.0):
         return "open|filtered", b""
     finally:
         transport.close()
+
+
+# a plain DNS query for example.com (type A), and an NTP client request
+_DNS_QUERY = (
+    b"\x12\x34"                           # transaction id
+    b"\x01\x00"                           # standard query, recursion desired
+    b"\x00\x01\x00\x00\x00\x00\x00\x00"   # one question, nothing else
+    b"\x07example\x03com\x00"             # example.com
+    b"\x00\x01\x00\x01"                   # type A, class IN
+)
+_NTP_REQUEST = b"\x1b" + b"\x00" * 47
+
+UDP_PROBES.update({53: _DNS_QUERY, 123: _NTP_REQUEST})
+
+# the ports checked when you use --udp without -p
+COMMON_UDP_PORTS = [
+    53, 67, 68, 69, 111, 123, 137, 138, 161, 162,
+    500, 514, 520, 1194, 1900, 4500, 5353,
+]
+
+
+def describe_udp_reply(port, data):
+    """Turn the bytes a UDP service sent back into a short line of text."""
+    if not data:
+        return ""
+    if port == 53 and len(data) >= 12 and data[:2] == b"\x12\x34":
+        return f"DNS reply, {len(data)} bytes"
+    if port == 123 and len(data) >= 48:
+        return f"NTP reply, {len(data)} bytes"
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    first = lines[0] if lines else ""
+    first = "".join(
+        ch for ch in first if ch.isprintable() and ch != "\ufffd"
+    ).strip()
+    return first or f"reply, {len(data)} bytes"
+
+
+async def scan_udp_ports(host, ports, timeout=1.0, concurrency=100):
+    """Check many UDP ports at once. Returns a list of (port, state, text)."""
+    limit = asyncio.Semaphore(concurrency)
+
+    async def worker(port):
+        async with limit:
+            state, data = await check_udp_port(host, port, timeout)
+            return port, state, describe_udp_reply(port, data)
+
+    return await asyncio.gather(*(worker(p) for p in ports))
