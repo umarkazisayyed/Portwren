@@ -75,3 +75,57 @@ async def scan_ports(host, ports, timeout=1.0, concurrency=500, banners=True):
             return port, state, banner
 
     return await asyncio.gather(*(worker(p) for p in ports))
+
+
+# ---- UDP ----------------------------------------------------------------
+
+# UDP services often ignore an empty packet, so some ports need a real
+# request. We'll fill this in for DNS and NTP in the next step.
+UDP_PROBES = {}
+
+
+class _UDPProbe(asyncio.DatagramProtocol):
+    """Send one datagram, then wait to hear back (or hear an error)."""
+
+    def __init__(self, payload, done):
+        self.payload = payload
+        self.done = done
+
+    def connection_made(self, transport):
+        transport.sendto(self.payload)
+
+    def datagram_received(self, data, addr):
+        if not self.done.done():
+            self.done.set_result(("open", data))
+
+    def error_received(self, exc):
+        # an ICMP "port unreachable" reaches us as ConnectionRefusedError
+        if self.done.done():
+            return
+        if isinstance(exc, ConnectionRefusedError):
+            self.done.set_result(("closed", b""))
+        else:
+            self.done.set_result(("filtered", b""))
+
+
+async def check_udp_port(host, port, timeout=1.0):
+    """Check one UDP port. Returns (state, reply_bytes).
+
+    State is "open", "closed", "filtered" or "open|filtered".
+    """
+    loop = asyncio.get_running_loop()
+    done = loop.create_future()
+    # asyncio ignores empty datagrams, so the default probe is one zero byte
+    payload = UDP_PROBES.get(port, b"\x00")
+    try:
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: _UDPProbe(payload, done), remote_addr=(host, port)
+        )
+    except OSError:
+        return "filtered", b""
+    try:
+        return await asyncio.wait_for(done, timeout)
+    except asyncio.TimeoutError:
+        return "open|filtered", b""
+    finally:
+        transport.close()
