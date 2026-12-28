@@ -25,6 +25,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="portwren",
         description="A small TCP and UDP port scanner you can read.",
+        epilog="other commands: 'portwren diff OLD NEW' compares two saved "
+               "scans, and 'portwren web SITE' checks a website's HTTPS setup",
     )
     parser.add_argument("target", help="IP address or hostname to scan")
     parser.add_argument(

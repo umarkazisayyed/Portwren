@@ -1,6 +1,6 @@
 # portwren
 
-A small TCP and UDP port scanner I wrote in Python. It checks which ports are open on a machine, reads the banner each service sends back, and points out the ones worth a second look. It uses only the standard library, so there is nothing to install.
+A small TCP and UDP port scanner I wrote in Python. It checks which ports are open on a machine, reads the banner each service sends back, and points out the ones worth a second look. It uses only the standard library, so there is nothing to install. A separate `web` command checks a site's HTTPS setup.
 
 It started life as PortHawk, a 13-port script I wrote for a penetration testing module. I gave it a thread per port, then rewrote the whole thing around asyncio and changed the name, because a few other projects already use PortHawk. The old version is still in the git history.
 
@@ -133,6 +133,42 @@ It lists the ports that opened, closed, or changed banner, for example after a s
 
 The exit code is 1 when something changed and 0 when nothing did, so a script can act on it. If the two scans covered different port ranges, it warns you, since "closed" might only mean "not scanned".
 
+## Checking a website
+
+```
+python3 -m portwren web yourdomain.com
+```
+
+The port scan shows what a server has open. `web` looks at the site itself, with a handful of checks:
+
+- whether `http://` redirects to `https://`
+- when the TLS certificate expires, who issued it, and whether it is valid for the site name
+- which TLS version the connection used
+- whether the main security headers are set (HSTS, Content-Security-Policy, X-Frame-Options, `nosniff` and Referrer-Policy)
+- whether the `Server` or `X-Powered-By` header gives away a version number
+
+Each line is marked OK, WARN, FAIL or INFO. The exit code is 1 if anything is a warning or a problem, so a script can act on it. A real run looks like this:
+
+```
+$ python3 -m portwren web sehatrade.com
+portwren 0.3.0 web checks for sehatrade.com
+
+OK    HTTPS redirect    http://sehatrade.com/ redirects to https://sehatrade.com/
+OK    Certificate       expires in 52 days (2027-02-19), issued by Let's Encrypt
+OK    TLS version       TLSv1.3 negotiated
+INFO  Page checked      https://sehatrade.com/
+OK    HSTS              max-age 365 days
+OK    CSP               Content-Security-Policy is set
+OK    Clickjacking      X-Frame-Options: DENY
+OK    Content sniffing  nosniff is set
+OK    Referrer policy   strict-origin-when-cross-origin
+OK    Server info       no version numbers in the Server or X-Powered-By headers
+
+10 checks: 9 ok, 0 warnings, 0 problems
+```
+
+A missing header is a warning, not proof of a hole. A Content-Security-Policy in particular is hard to write, and plenty of big sites don't have one. The checks only report the TLS version this one connection used. They don't test whether the server would also accept older versions.
+
 ## Notes on risky services
 
 After the table, portwren prints a short note for ports and banners it recognises: Telnet, the old r-services on ports 512 to 514, vsFTPd 2.3.4, OpenSSH 4.x and Apache 2.2. The list is small and lives in `portwren/risks.py`. Adding a rule takes one entry, so it makes a good first contribution.
@@ -142,6 +178,7 @@ After the table, portwren prints a short note for ports and banners it recognise
 - TCP probes are full connect scans. There is no half-open (SYN) scanning, so every probe completes a connection and will show up in the target's logs.
 - UDP is best effort. Only DNS and NTP get a real query, so other open UDP services often show as `open|filtered`.
 - `--explain` only covers TCP.
+- The web checks look at configuration only. They don't test a site's pages, logins or plugins.
 - IPv4 only, one target at a time.
 - Banners come from services that speak first and from plain HTTP. Encrypted ports such as 443 show no banner.
 - JSON reports keep the open ports only.
