@@ -2,6 +2,7 @@
 
 import argparse
 import http.client
+import re
 import socket
 import ssl
 import time
@@ -146,6 +147,145 @@ def check_certificate(host, port=443, timeout=5.0, cafile=None):
     return [certificate_finding(cert), tls_finding(version)]
 
 
+USER_AGENT = (f"portwren/{__version__} "
+              "(+https://github.com/umarkazisayyed/portwren)")
+
+# a Strict-Transport-Security max-age under this many seconds counts as short
+SHORT_HSTS = 15552000  # 180 days
+
+
+def fetch_headers(host, port=443, timeout=5.0, cafile=None):
+    """Load https://host/ and return its response headers (lower-case names).
+
+    Follows redirects that stay on HTTPS, so a bare domain that bounces to
+    www is checked on the page visitors really land on.
+    """
+    context = ssl.create_default_context(cafile=cafile)
+    current_host, current_port, path = host, port, "/"
+
+    for _ in range(MAX_REDIRECTS + 1):
+        conn = http.client.HTTPSConnection(
+            current_host, current_port, timeout=timeout, context=context
+        )
+        try:
+            conn.request("GET", path, headers={"User-Agent": USER_AGENT})
+            response = conn.getresponse()
+            status = response.status
+            headers = {k.lower(): v for k, v in response.getheaders()}
+        finally:
+            conn.close()
+
+        location = headers.get("location")
+        if 300 <= status < 400 and location:
+            target = urljoin(f"https://{current_host}:{current_port}{path}",
+                             location)
+            parts = urlsplit(target)
+            if parts.scheme == "https" and parts.hostname:
+                current_host = parts.hostname
+                current_port = parts.port or 443
+                path = (parts.path or "/") + (
+                    f"?{parts.query}" if parts.query else "")
+                continue
+        break
+
+    port_part = "" if current_port == 443 else f":{current_port}"
+    return headers, f"https://{current_host}{port_part}{path}"
+
+
+def header_findings(headers):
+    """Judge the security-related headers in a dict of lower-case names."""
+    findings = []
+
+    hsts = headers.get("strict-transport-security")
+    if not hsts:
+        findings.append(Finding(
+            "warn", "HSTS",
+            "missing. It tells browsers to always use HTTPS for this site"))
+    else:
+        match = re.search(r"max-age=(\d+)", hsts, re.IGNORECASE)
+        if not match:
+            findings.append(Finding("warn", "HSTS",
+                                    "present but has no max-age"))
+        else:
+            seconds = int(match.group(1))
+            days = seconds // 86400
+            if seconds < SHORT_HSTS:
+                findings.append(Finding(
+                    "warn", "HSTS",
+                    f"max-age is only {plural(days, 'day')}. "
+                    "180 days or more is the usual advice"))
+            else:
+                findings.append(Finding("ok", "HSTS",
+                                        f"max-age {plural(days, 'day')}"))
+
+    csp = headers.get("content-security-policy")
+    if csp:
+        findings.append(Finding("ok", "CSP", "Content-Security-Policy is set"))
+    else:
+        findings.append(Finding(
+            "warn", "CSP",
+            "missing. It limits where scripts and other content may load from"))
+
+    frame_options = headers.get("x-frame-options")
+    if csp and "frame-ancestors" in csp.lower():
+        findings.append(Finding("ok", "Clickjacking",
+                                "CSP frame-ancestors is set"))
+    elif frame_options:
+        findings.append(Finding("ok", "Clickjacking",
+                                f"X-Frame-Options: {frame_options}"))
+    else:
+        findings.append(Finding(
+            "warn", "Clickjacking",
+            "no X-Frame-Options or frame-ancestors. Other sites could embed "
+            "this one in a frame and trick visitors into clicking"))
+
+    if headers.get("x-content-type-options", "").strip().lower() == "nosniff":
+        findings.append(Finding("ok", "Content sniffing", "nosniff is set"))
+    else:
+        findings.append(Finding(
+            "warn", "Content sniffing",
+            "X-Content-Type-Options: nosniff is missing. It stops browsers "
+            "guessing a file's type"))
+
+    if headers.get("referrer-policy"):
+        findings.append(Finding("ok", "Referrer policy",
+                                headers["referrer-policy"]))
+    else:
+        findings.append(Finding(
+            "info", "Referrer policy",
+            "not set, so browsers use their own default"))
+
+    leaks = []
+    for key, label in (("server", "Server"), ("x-powered-by", "X-Powered-By")):
+        value = headers.get(key, "")
+        if re.search(r"\d+\.\d+", value):
+            leaks.append(f"{label}: {value}")
+    if leaks:
+        findings.append(Finding(
+            "warn", "Server info",
+            "reveals version numbers (" + "; ".join(leaks) + "). Attackers "
+            "use these to look up known bugs"))
+    else:
+        findings.append(Finding(
+            "ok", "Server info",
+            "no version numbers in the Server or X-Powered-By headers"))
+
+    return findings
+
+
+def check_headers(host, port=443, timeout=5.0, cafile=None):
+    """Fetch the page over HTTPS and check its headers."""
+    try:
+        headers, url = fetch_headers(host, port, timeout, cafile)
+    except (OSError, http.client.HTTPException) as err:
+        reason = getattr(err, "strerror", None) or str(err)
+        return [Finding("info", "Security headers",
+                        f"skipped, could not load the page ({reason})")]
+    findings = header_findings(headers)
+    findings.insert(0, Finding("info", "Page checked", url))
+    return findings
+
+
 LABELS = {"ok": ("OK", "green"), "warn": ("WARN", "yellow"),
           "fail": ("FAIL", "red"), "info": ("INFO", "dim")}
 
@@ -175,11 +315,17 @@ def web_main(argv):
     print(paint(f"portwren {__version__}", "bold") + f" web checks for {host}\n")
 
     findings = [check_redirect(host, 80, args.timeout)]
-    findings += check_certificate(host, 443, args.timeout)
+    cert_findings = check_certificate(host, 443, args.timeout)
+    findings += cert_findings
+    if any(f.status == "fail" for f in cert_findings):
+        findings.append(Finding("info", "Security headers",
+                                "skipped because HTTPS is not working"))
+    else:
+        findings += check_headers(host, 443, args.timeout)
 
     for status, name, detail in findings:
         label, colour = LABELS[status]
-        print(f"{paint(f'{label:<5}', colour)} {name:<15} {detail}")
+        print(f"{paint(f'{label:<5}', colour)} {name:<17} {detail}")
 
     counts = {key: 0 for key in LABELS}
     for finding in findings:
